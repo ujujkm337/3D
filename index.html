@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Воксельные Туннели: 3D-Графика и Undertale Бой 2.0</title>
+    <style>
+        /* Глобальные стили */
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: var(--body-bg, #a8d5e5); /* Динамический фон */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+            color: #3f3f3f;
+            transition: background-color 1s ease;
+        }
+
+        /* Контейнер сцены (Изометрия) */
+        #game-container {
+            position: relative;
+            width: 700px; 
+            height: 700px;
+            background-color: var(--container-bg, #76b852); /* Динамический фон */
+            transform: rotateX(45deg) rotateZ(45deg); 
+            transform-style: preserve-3d;
+            box-shadow: 20px 20px 0 var(--shadow-color, #4a6e3e); /* Динамическая тень */
+            overflow: visible; 
+            opacity: 1; 
+            pointer-events: auto;
+            transition: background-color 1s ease, box-shadow 1s ease;
+        }
+        
+        /* Стили для 3D-вокселей */
+        .voxel-block {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            transform-style: preserve-3d;
+            transition: all 0.1s ease-out;
+            background-color: var(--block-color, white); /* Динамический цвет */
+            opacity: var(--block-opacity, 1);
+        }
+        
+        .voxel-block:before {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.1); 
+            transform: translateZ(-20px); 
+            box-shadow: 0px 20px 0px rgba(0,0,0,0.2), 
+                        20px 0px 0px rgba(0,0,0,0.15); 
+        }
+
+        /* Персонаж */
+        #player {
+            position: absolute;
+            width: 25px;
+            height: 25px;
+            background-color: #3f3f3f;
+            z-index: 1000; 
+            box-shadow: 4px 4px 0 #2d2d2d, 8px 8px 0 #1a1a1a;
+            transform: translate3d(var(--player-x, 50px), var(--player-y, 650px), var(--player-z, 40px));
+            transition: transform 0.1s linear; 
+        }
+
+        /* Враги - Общие стили */
+        .enemy {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background-color: #e74c3c;
+            border-radius: 5px;
+            z-index: 90;
+            transition: opacity 0.3s, transform 0.1s;
+            box-shadow: 4px 4px 0 #cc3333, 8px 8px 0 #aa2222;
+            transform: translateZ(20px);
+        }
+        .defeated { opacity: 0.3; pointer-events: none; }
+        
+        /* Выход/Кристалл */
+        #exit {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background-color: #3498db;
+            border-radius: 50%;
+            z-index: 900;
+            display: none;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(52, 152, 219, 0.8), 
+                        0 0 20px rgba(52, 152, 219, 0.6);
+            transform: translate3d(50px, 50px, 40px) rotateX(45deg) rotateZ(45deg); 
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 8px;
+            text-align: center;
+            color: white;
+            padding: 5px;
+        }
+
+        /* HUD и сообщения (fixed) */
+        #hud {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-size: 16px;
+            z-index: 10000;
+        }
+        #message-box {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(255, 255, 255, 0.9);
+            color: #1a1a1a;
+            padding: 15px 25px;
+            border: 2px solid #1a1a1a;
+            border-radius: 5px;
+            opacity: 0;
+            transition: opacity 0.5s;
+            z-index: 9999;
+            text-align: center;
+        }
+        
+        /* === ДИАЛОГОВОЕ ОКНО === */
+        #dialogue-box {
+            position: fixed;
+            bottom: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 600px;
+            min-height: 150px;
+            background-color: rgba(0, 0, 0, 0.9);
+            color: white;
+            border: 5px solid white;
+            padding: 20px;
+            z-index: 15000;
+            display: none;
+            cursor: pointer;
+        }
+        #dialogue-text {
+            font-size: 18px;
+            margin-bottom: 10px;
+        }
+        #dialogue-speaker {
+            font-weight: bold;
+            color: #2ecc71;
+            display: block;
+            margin-bottom: 15px;
+            border-bottom: 1px dashed #2ecc71;
+            padding-bottom: 5px;
+        }
+        #dialogue-prompt {
+            color: #aaa;
+            font-size: 14px;
+            text-align: right;
+        }
+
+        /* === БОЕВОЙ РЕЖИМ (Undertale Style) === */
+        #battle-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.95);
+            z-index: 500;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+
+        /* КОНТЕЙНЕР БОССА */
+        #boss-container {
+            width: 400px;
+            height: 100px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+        }
+
+        /* СПРАЙТ БОССА */
+        #boss-sprite {
+            width: 80px;
+            height: 80px;
+            background-color: #fff; /* Фон для спрайта */
+            border: 2px solid white;
+            transition: transform 0.05s; /* Для анимаций реакции */
+        }
+        /* Анимация IDLE (3 кадра) */
+        @keyframes idle-anim {
+            0% { background-color: #ecf0f1; }
+            50% { background-color: #bdc3c7; }
+            100% { background-color: #ecf0f1; }
+        }
+        .idle { animation: idle-anim 1s infinite step-end; }
+        .hit { background-color: #e74c3c !important; transform: scale(1.1); animation: none; }
+        .damage { background-color: #2ecc71 !important; transform: scale(0.9); animation: none; }
+        
+        /* УВЕЛИЧЕННЫЙ БОЕВОЙ БОКС */
+        #battle-box {
+            width: 450px; 
+            height: 300px; 
+            background-color: #1a1a1a;
+            border: 4px solid white;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        #soul {
+            position: absolute;
+            width: 15px;
+            height: 15px;
+            background-color: #ff0000;
+            clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); 
+            z-index: 510;
+        }
+
+        .attack-block {
+            position: absolute;
+            width: 15px;
+            height: 15px;
+            background-color: #e74c3c;
+            box-shadow: 0 0 5px #f00;
+            z-index: 505;
+        }
+
+        /* Полоса Атаки */
+        #attack-bar-container {
+            width: 450px;
+            height: 30px;
+            background: #333;
+            margin-top: 15px;
+            border: 2px solid white;
+            position: relative;
+            cursor: pointer;
+        }
+        #attack-bar-slider {
+            position: absolute;
+            width: 10px;
+            height: 100%;
+            background: #2ecc71;
+            left: 0;
+            transition: background 0.1s;
+        }
+        #attack-bar-sweetspot {
+            position: absolute;
+            height: 100%;
+            background: rgba(255, 255, 0, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="dialogue-box">
+        <span id="dialogue-speaker">Враг</span>
+        <p id="dialogue-text">Привет! Я просто тень, и мне совсем не хочется драться.</p>
+        <div id="dialogue-prompt">Нажмите [E] или [У] для продолжения...</div>
+    </div>
+    
+    <div id="battle-screen">
+        <div id="boss-container">
+            <div id="boss-sprite" class="idle"></div>
+        </div>
+        <h2 style="color: #ecf0f1; margin-bottom: 20px;">⚔️ БОЙ С <span id="enemy-name">Тень</span>! | HP: <span id="enemy-hp-display">10</span></h2>
+        
+        <div id="battle-box">
+            <div id="soul"></div>
+        </div>
+        
+        <div id="attack-bar-container" onclick="handleAttack()">
+            <div id="attack-bar-sweetspot"></div>
+            <div id="attack-bar-slider"></div>
+        </div>
+
+        <div style="color: white; margin-top: 10px; font-size: 12px;">
+            <span id="battle-instructions">Уклоняйся от красных блоков! (WASD/ЦФЫВ)</span>
+        </div>
+        <div style="color: #2ecc71; margin-top: 20px; font-size: 14px;" id="battle-timer"></div>
+    </div>
+
+    <div id="hud">
+        Уровень: <span id="level-display">1</span> / 29 | Врагов: <span id="enemies-count">0</span> | HP: <span id="player-hp">100</span>
+    </div>
+
+    <div id="game-container">
+        <div id="player"></div>
+        <div id="exit">КРИСТАЛЛ</div>
+    </div>
+    
+    <div id="message-box"></div>
+
+    <script>
+        // === ОСНОВНЫЕ ПЕРЕМЕННЫЕ ИГРЫ ===
+        const container = document.getElementById('game-container');
+        const player = document.getElementById('player');
+        const messageBox = document.getElementById('message-box');
+        const exitElement = document.getElementById('exit');
+        
+        const levelDisplay = document.getElementById('level-display');
+        const enemiesCountDisplay = document.getElementById('enemies-count');
+        const playerHPDisplay = document.getElementById('player-hp');
+        
+        const containerSize = 700;
+        const speed = 30;
+        const interactionDistance = 35; // Зона взаимодействия уменьшена для усложнения
+        
+        let playerX = 50;
+        let playerY = 650;
+        let playerZ = 40;
+        let playerHP = 100;
+        
+        let currentLevelIndex = 0;
+        let enemies = [];
+        let isFighting = false;
+        let isTalking = false; // Новый флаг для диалога
+        
+        // === ПЕРЕМЕННЫЕ БОЯ/ДИАЛОГА ===
+        const battleScreen = document.getElementById('battle-screen');
+        const battleBox = document.getElementById('battle-box');
+        const soul = document.getElementById('soul');
+        const enemyNameDisplay = document.getElementById('enemy-name');
+        const enemyHPDisplay = document.getElementById('enemy-hp-display');
+        const battleTimerDisplay = document.getElementById('battle-timer');
+        const bossSprite = document.getElementById('boss-sprite');
+        const battleInstructions = document.getElementById('battle-instructions');
+        
+        const dialogueBox = document.getElementById('dialogue-box');
+        const dialogueText = document.getElementById('dialogue-text');
+        const dialogueSpeaker = document.getElementById('dialogue-speaker');
+        
+        const battleBoxWidth = 450;
+        const battleBoxHeight = 300;
+        const soulSize = 15;
+        let soulX = battleBoxWidth / 2 - soulSize / 2;
+        let soulY = battleBoxHeight / 2 - soulSize / 2;
+        const soulSpeed = 8;
+        const attackDamage = 5;
+        
+        let currentEnemy = null;
+        let battleTimer = null;
+        let attackInterval = null;
+        let attackPhase = false; 
+        
+        // --- ПЕРЕМЕННЫЕ АТАКИ ИГРОКА ---
+        const attackBarContainer = document.getElementById('attack-bar-container');
+        const attackBarSlider = document.getElementById('attack-bar-slider');
+        const attackBarSweetspot = document.getElementById('attack-bar-sweetspot');
+        let sliderPosition = 0;
+        let sliderDirection = 1;
+        let sliderInterval = null;
+
+        // --- КОНФИГУРАЦИЯ БИОМОВ ---
+        const BIOMES = [
+            { name: "Лесной Туннель", bodyBg: "#a8d5e5", containerBg: "#76b852", shadow: "#4a6e3e", blockColor: "#9ccc65" },
+            { name: "Пустынный Каньон", bodyBg: "#f7dc6f", containerBg: "#d4ac0d", shadow: "#af8e0a", blockColor: "#f4d03f" },
+            { name: "Заснеженная Крепость", bodyBg: "#e0f2f7", containerBg: "#85c1e9", shadow: "#5d99c4", blockColor: "#ffffff" },
+            { name: "Вулканический Разлом", bodyBg: "#2c3e50", containerBg: "#c0392b", shadow: "#943126", blockColor: "#34495e" },
+            { name: "Туннель Памяти", bodyBg: "#9b59b6", containerBg: "#8e44ad", shadow: "#6c3483", blockColor: "#ecf0f1" }
+        ];
+
+        // --- КОНФИГУРАЦИЯ БОЯ И ВРАГОВ (Новая Система) ---
+
+        const ENEMY_CONFIGS = [
+            { name: "Тень Леса", hp: 10, time: 10, frequency: 500, type: 1, skin: "skin-1", dialogue: "Это просто прогулка. Но ты прервал мою тишину." },
+            { name: "Песчаный Страж", hp: 15, time: 12, frequency: 400, type: 2, skin: "skin-2", dialogue: "Жар пустыни сжигает меня. Уходи, пока я не взорвался от гнева!" },
+            { name: "Ледяной Дух", hp: 20, time: 15, frequency: 300, type: 3, skin: "skin-3", dialogue: "Ты принес с собой тепло. Я должен погасить его навсегда." },
+            { name: "Босс Памяти", hp: 50, time: 20, frequency: 250, type: 4, skin: "skin-boss", dialogue: "Ты добрался до самого конца... но все воспоминания - мои." }
+        ];
+
+        // --- ГЕНЕРАЦИЯ 29 УРОВНЕЙ ---
+        const levels = [];
+        for (let i = 1; i <= 29; i++) {
+            const isBoss = i === 29;
+            const enemiesCount = isBoss ? 1 : (i % 3 + 1);
+            
+            // Выбор типа врага и биома в зависимости от уровня
+            let enemyTypeIndex = 0;
+            let biomeIndex = 0;
+
+            if (i >= 25 || isBoss) { // 25-29 (Босс)
+                enemyTypeIndex = 3; 
+                biomeIndex = 4; // Память
+            } else if (i >= 18) { // 18-24
+                enemyTypeIndex = 2; 
+                biomeIndex = 3; // Вулканический
+            } else if (i >= 11) { // 11-17
+                enemyTypeIndex = 1; 
+                biomeIndex = 2; // Снежный
+            } else if (i >= 4) { // 4-10
+                enemyTypeIndex = 1; 
+                biomeIndex = 1; // Пустыня
+            } else { // 1-3
+                enemyTypeIndex = 0;
+                biomeIndex = 0; // Лес
+            }
+            
+            const config = ENEMY_CONFIGS[enemyTypeIndex];
+            const biome = BIOMES[biomeIndex];
+
+            const objects = [];
+            let lastPos = { x: 50, y: 650 };
+            
+            objects.push({ id: 'start-pad', class: 'voxel-block', x: lastPos.x, y: lastPos.y, w: 50, h: 50 });
+            
+            for (let j = 0; j < 5; j++) {
+                lastPos = { 
+                    x: Math.min(650, Math.max(50, lastPos.x + (Math.random() < 0.5 ? 1 : -1) * 150)),
+                    y: Math.min(650, Math.max(50, lastPos.y + (Math.random() < 0.5 ? 1 : -1) * 100))
+                };
+                 objects.push({ id: `mid-pad-${j}`, class: 'voxel-block', x: lastPos.x, y: lastPos.y, w: 50, h: 50 });
+            }
+
+            const exitPos = { x: 600, y: 50 };
+            objects.push({ id: 'exit-pad', class: 'voxel-block', x: exitPos.x, y: exitPos.y, w: 50, h: 50 });
+
+
+            levels.push({
+                name: biome.name,
+                enemiesCount: enemiesCount,
+                exitX: exitPos.x,
+                exitY: exitPos.y,
+                isBoss: isBoss,
+                enemyConfig: config,
+                biome: biome,
+                objects: objects
+            });
+        }
+        
+        // --- ФУНКЦИИ УПРАВЛЕНИЯ ИГРОЙ ---
+        
+        function showMessage(text, duration = 2000) {
+            messageBox.innerHTML = text;
+            messageBox.style.opacity = 1;
+            if (duration > 0) {
+                clearTimeout(messageBox.timer);
+                messageBox.timer = setTimeout(() => {
+                    messageBox.style.opacity = 0;
+                }, duration);
+            }
+        }
+
+        function updateHUD() {
+            levelDisplay.textContent = currentLevelIndex + 1;
+            enemiesCountDisplay.textContent = enemies.filter(e => !e.defeated).length;
+            playerHPDisplay.textContent = Math.max(0, playerHP);
+
+            if (playerHP <= 0) {
+                gameOver("Твоя душа сломлена. Попробуй снова.");
+            }
+        }
+
+        function gameOver(message) {
+             clearInterval(battleTimer);
+             clearInterval(attackInterval);
+             clearInterval(sliderInterval);
+             battleScreen.style.display = 'none';
+             container.style.opacity = 0.2;
+             showMessage(message + "<br><br>Перезагрузите страницу, чтобы начать заново.", 0);
+        }
+
+        function loadLevel(index) {
+            currentLevelIndex = index;
+            const level = levels[index];
+
+            // 1. Применение стилей биома
+            document.body.style.setProperty('--body-bg', level.biome.bodyBg);
+            container.style.setProperty('--container-bg', level.biome.containerBg);
+            container.style.setProperty('--shadow-color', level.biome.shadow);
+            container.style.setProperty('--block-color', level.biome.blockColor);
+
+            Array.from(container.children).forEach(child => {
+                 if (child.id !== 'player' && child.id !== 'exit') {
+                    container.removeChild(child);
+                }
+            });
+            enemies = [];
+
+            // 2. Генерация платформ
+            level.objects.forEach(obj => {
+                const element = document.createElement('div');
+                element.className = obj.class;
+                element.style.left = obj.x + 'px';
+                element.style.top = obj.y + 'px';
+                element.style.width = obj.w + 'px'; 
+                element.style.height = obj.h + 'px';
+                container.appendChild(element);
+            });
+
+
+            // 3. Генерация Врагов (без надписи "Нажми [E]")
+            for (let i = 0; i < level.enemiesCount; i++) {
+                const enemyElement = document.createElement('div');
+                enemyElement.className = `enemy voxel-block ${level.enemyConfig.skin}`;
+                enemyElement.id = `enemy-${i}`;
+                
+                const platformIndex = Math.min(i + 1, level.objects.length - 2); 
+                const platform = level.objects[platformIndex];
+                
+                const x = platform.x + 10;
+                const y = platform.y + 10;
+                
+                enemyElement.style.left = x + 'px';
+                enemyElement.style.top = y + 'px';
+                // enemyElement.innerHTML = `<span class="enemy-target-msg">Враг: Нажми [E] или [У]</span>`; // УДАЛЕНО
+
+                container.appendChild(enemyElement);
+                
+                enemies.push({
+                    id: enemyElement.id,
+                    element: enemyElement,
+                    x: x,
+                    y: y,
+                    hp: level.enemyConfig.hp, 
+                    config: level.enemyConfig,
+                    defeated: false
+                });
+            }
+
+            playerX = 50;
+            playerY = 650;
+            updatePlayerPosition();
+            
+            exitElement.style.left = level.exitX + 'px';
+            exitElement.style.top = level.exitY + 'px';
+            exitElement.style.display = 'none';
+            exitElement.textContent = "КРИСТАЛЛ"; // Всегда "КРИСТАЛЛ"
+
+            showMessage(`Уровень ${index + 1}: ${level.name} | Врагов: ${level.enemiesCount}`, 3000);
+            updateHUD();
+        }
+
+        function checkLevelCompletion() {
+            const remainingEnemies = enemies.filter(e => !e.defeated).length;
+            if (remainingEnemies === 0) {
+                exitElement.style.display = 'block';
+                showMessage("Путь к Кристаллу свободен! Двигайся к выходу.", 3000);
+            }
+        }
+        
+        // --- ЛОГИКА БОЯ (Undertale-стиль) ---
+        
+        function startDialogue(enemy) {
+            isTalking = true;
+            currentEnemy = enemy;
+            container.style.opacity = 0.1;
+            
+            dialogueSpeaker.textContent = currentEnemy.config.name;
+            dialogueText.textContent = currentEnemy.config.dialogue;
+            dialogueBox.style.display = 'block';
+            
+            dialogueBox.onclick = proceedToBattle;
+        }
+        
+        function proceedToBattle() {
+            if (!isTalking) return;
+            
+            dialogueBox.style.display = 'none';
+            dialogueBox.onclick = null;
+            isTalking = false;
+            
+            // Запускаем бой
+            initBattle();
+        }
+
+        function initBattle() {
+            isFighting = true;
+            attackPhase = false; 
+            
+            const config = currentEnemy.config;
+            
+            battleScreen.style.display = 'flex';
+            enemyNameDisplay.textContent = `${config.name}`;
+            enemyHPDisplay.textContent = `${currentEnemy.hp}`;
+            
+            // Настройка спрайта
+            bossSprite.className = `idle ${config.skin}`;
+            bossSprite.style.backgroundColor = getComputedStyle(currentEnemy.element).backgroundColor;
+            
+            // Инициализация Сердца
+            soulX = battleBoxWidth / 2 - soulSize / 2;
+            soulY = battleBoxHeight / 2 - soulSize / 2;
+            updateSoulPosition();
+
+            // Скрываем атаку до ее фазы
+            attackBarContainer.style.display = 'none';
+            battleInstructions.textContent = 'Уклоняйся от красных блоков! (WASD/ЦФЫВ)';
+
+            let timeRemaining = config.time;
+            battleTimerDisplay.textContent = `Осталось: ${timeRemaining} с`;
+            
+            Array.from(battleBox.getElementsByClassName('attack-block')).forEach(block => battleBox.removeChild(block));
+            
+            battleTimer = setInterval(() => {
+                timeRemaining--;
+                battleTimerDisplay.textContent = `Осталось: ${timeRemaining} с`;
+                if (timeRemaining <= 0) {
+                    switchToAttackPhase(); 
+                }
+            }, 1000);
+
+            attackInterval = setInterval(() => generateAttack(config.type), config.frequency); 
+
+            requestAnimationFrame(updateAttacks);
+        }
+        
+        // === ФАЗА АТАКИ ИГРОКА ===
+        function switchToAttackPhase() {
+            clearInterval(battleTimer);
+            clearInterval(attackInterval);
+            attackPhase = true;
+            
+            Array.from(battleBox.getElementsByClassName('attack-block')).forEach(block => battleBox.removeChild(block));
+            
+            attackBarContainer.style.display = 'block';
+            battleInstructions.textContent = 'Нажмите, чтобы атаковать в желтом поле!';
+            
+            // Случайная настройка Sweet Spot
+            const sweetspotWidth = 50 + Math.random() * 50;
+            const attackBarContainerWidth = attackBarContainer.clientWidth;
+            const sweetspotStart = Math.random() * (attackBarContainerWidth - sweetspotWidth);
+            
+            attackBarSweetspot.style.width = sweetspotWidth + 'px';
+            attackBarSweetspot.style.left = sweetspotStart + 'px';
+            attackBarSweetspot.dataset.start = sweetspotStart;
+            attackBarSweetspot.dataset.end = sweetspotStart + sweetspotWidth;
+            
+            const sliderSpeed = 5 + (4 - currentEnemy.config.type) * 2;
+            sliderInterval = setInterval(updateAttackSlider, 1000 / 60, sliderSpeed);
+        }
+
+        function updateAttackSlider(speed) {
+            sliderPosition += sliderDirection * speed;
+
+            if (sliderPosition > attackBarContainer.clientWidth - attackBarSlider.clientWidth) {
+                sliderDirection = -1;
+            } else if (sliderPosition < 0) {
+                sliderDirection = 1;
+            }
+
+            attackBarSlider.style.left = sliderPosition + 'px';
+        }
+
+        function handleAttack() {
+            if (!attackPhase) return;
+            
+            clearInterval(sliderInterval);
+            
+            const start = parseFloat(attackBarSweetspot.dataset.start);
+            const end = parseFloat(attackBarSweetspot.dataset.end);
+
+            if (sliderPosition >= start && sliderPosition <= end) {
+                const damage = 5 + Math.floor(Math.random() * 5); 
+                currentEnemy.hp -= damage;
+                enemyHPDisplay.textContent = `${currentEnemy.hp}`;
+                
+                animateBossReaction('damage');
+                showMessage(`Успешный удар! -${damage} HP`, 1500);
+
+                if (currentEnemy.hp <= 0) {
+                    endBattle(true);
+                    return;
+                }
+            } else {
+                animateBossReaction('miss');
+                showMessage("Промах!", 1500);
+            }
+            
+            // Возврат к фазе уклонения
+            setTimeout(() => {
+                initBattle(); 
+            }, 2000); 
+        }
+
+        // === ГЕНЕРАЦИЯ АТАК (Разные типы) ===
+
+        function generateAttack(type) {
+            if (!isFighting || attackPhase) return;
+
+            if (type === 1) {
+                generateSimpleAttack();
+            } else if (type === 2) {
+                 generateCornerAttack();
+            } else if (type === 3 || type === 4) {
+                 generateDashAttack(type === 4);
+            }
+        }
+        
+        function generateSimpleAttack() {
+             const block = document.createElement('div');
+             block.className = 'attack-block';
+             const side = Math.floor(Math.random() * 4);
+             let startX, startY, speedX, speedY;
+             const speed = 3 + Math.random() * 2;
+             
+             if (side === 0) { 
+                 startX = Math.random() * battleBoxWidth; startY = -15; speedX = 0; speedY = speed;
+             } else if (side === 1) { 
+                 startX = battleBoxWidth + 15; startY = Math.random() * battleBoxHeight; speedX = -speed; speedY = 0;
+             } else if (side === 2) { 
+                 startX = Math.random() * battleBoxWidth; startY = battleBoxHeight + 15; speedX = 0; speedY = -speed;
+             } else { 
+                 startX = -15; startY = Math.random() * battleBoxHeight; speedX = speed; speedY = 0;
+             }
+             
+             block.style.left = startX + 'px';
+             block.style.top = startY + 'px';
+             block.dataset.speedX = speedX;
+             block.dataset.speedY = speedY;
+             battleBox.appendChild(block);
+        }
+
+        function generateCornerAttack() {
+             const block1 = document.createElement('div');
+             const block2 = document.createElement('div');
+             block1.className = block2.className = 'attack-block';
+             
+             let speed = 4;
+             
+             // Блок 1 (сверху вниз)
+             block1.style.left = battleBoxWidth / 4 + 'px';
+             block1.style.top = '-15px';
+             block1.dataset.speedX = 0;
+             block1.dataset.speedY = speed;
+             
+             // Блок 2 (справа налево)
+             block2.style.left = battleBoxWidth + 15 + 'px';
+             block2.style.top = battleBoxHeight / 4 + 'px';
+             block2.dataset.speedX = -speed;
+             block2.dataset.speedY = 0;
+
+             battleBox.appendChild(block1);
+             battleBox.appendChild(block2);
+        }
+
+        function generateDashAttack(isBoss) {
+            const targetX = soulX;
+            const targetY = soulY;
+
+            for (let i = 0; i < (isBoss ? 3 : 2); i++) {
+                const block = document.createElement('div');
+                block.className = 'attack-block';
+                
+                const startX = Math.random() * battleBoxWidth;
+                const startY = Math.random() < 0.5 ? -15 : battleBoxHeight + 15;
+
+                const angle = Math.atan2(targetY - startY, targetX - startX);
+                const baseSpeed = isBoss ? 8 : 6;
+                
+                block.dataset.speedX = Math.cos(angle) * baseSpeed;
+                block.dataset.speedY = Math.sin(angle) * baseSpeed;
+
+                block.style.left = startX + 'px';
+                block.style.top = startY + 'px';
+
+                battleBox.appendChild(block);
+            }
+        }
+        
+        function updateAttacks() {
+            if (!isFighting || attackPhase) return;
+
+            const blocks = battleBox.getElementsByClassName('attack-block');
+            for (let i = blocks.length - 1; i >= 0; i--) {
+                const block = blocks[i];
+                let x = parseFloat(block.style.left);
+                let y = parseFloat(block.style.top);
+                const speedX = parseFloat(block.dataset.speedX);
+                const speedY = parseFloat(block.dataset.speedY);
+
+                x += speedX;
+                y += speedY;
+
+                block.style.left = x + 'px';
+                block.style.top = y + 'px';
+
+                if (checkCollision(block, soul)) {
+                    playerHP -= attackDamage;
+                    updateHUD();
+                    animateBossReaction('hit'); 
+                    block.remove(); 
+                    if (playerHP <= 0) {
+                         endBattle(false); 
+                    }
+                }
+
+                if (x < -20 || x > battleBoxWidth + 20 || y < -20 || y > battleBoxHeight + 20) {
+                    block.remove();
+                }
+            }
+
+            requestAnimationFrame(updateAttacks);
+        }
+        
+        function animateBossReaction(type) {
+            bossSprite.classList.remove('idle', 'hit', 'damage');
+            
+            if (type === 'hit') {
+                bossSprite.classList.add('hit');
+            } else if (type === 'damage') {
+                bossSprite.classList.add('damage');
+            } else {
+                bossSprite.classList.add('idle');
+            }
+            
+            clearTimeout(bossSprite.timer);
+            bossSprite.timer = setTimeout(() => {
+                bossSprite.classList.remove('hit', 'damage');
+                bossSprite.classList.add('idle');
+            }, 300);
+        }
+
+
+        function endBattle(won) {
+            isFighting = false;
+            clearInterval(battleTimer);
+            clearInterval(attackInterval);
+            clearInterval(sliderInterval);
+            
+            battleScreen.style.display = 'none';
+            container.style.opacity = 1;
+
+            if (won) {
+                currentEnemy.defeated = true;
+                currentEnemy.element.className += ' defeated';
+                currentEnemy.element.style.setProperty('--block-opacity', 0.5);
+                showMessage(`Ты победил ${currentEnemy.config.name}!`, 2000);
+                checkLevelCompletion();
+            } else {
+                showMessage("Ты был побежден. Продолжай, пока можешь!", 2000);
+            }
+            currentEnemy = null;
+        }
+
+        // --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ 3D/2D ---
+        
+        function checkCollision(obj1, obj2) {
+            const rect1 = obj1.getBoundingClientRect();
+            const rect2 = obj2.getBoundingClientRect();
+            const battleBoxRect = battleBox.getBoundingClientRect();
+
+            const r1 = {
+                left: rect1.left - battleBoxRect.left,
+                top: rect1.top - battleBoxRect.top,
+                right: rect1.right - battleBoxRect.left,
+                bottom: rect1.bottom - battleBoxRect.top
+            };
+            const r2 = {
+                left: rect2.left - battleBoxRect.left,
+                top: rect2.top - battleBoxRect.top,
+                right: rect2.right - battleBoxRect.left,
+                bottom: rect2.bottom - battleBoxRect.top
+            };
+
+            return r1.left < r2.right && r1.right > r2.left && r1.top < r2.bottom && r1.bottom > r2.top;
+        }
+
+        function updatePlayerPosition() {
+            playerX = Math.max(0, Math.min(playerX, containerSize - 25));
+            playerY = Math.max(0, Math.min(playerY, containerSize - 25));
+
+            player.style.setProperty('--player-x', playerX + 'px');
+            player.style.setProperty('--player-y', playerY + 'px');
+            player.style.setProperty('--player-z', playerZ + 'px');
+            
+            checkInteractions();
+        }
+        
+        function updateSoulPosition() {
+            soulX = Math.max(0, Math.min(soulX, battleBoxWidth - soulSize));
+            soulY = Math.max(0, Math.min(soulY, battleBoxHeight - soulSize));
+            soul.style.transform = `translate(${soulX}px, ${soulY}px)`;
+        }
+
+        function checkInteractions() {
+            currentEnemy = null;
+            let foundEnemy = false;
+            let exitNear = false;
+
+            for (const enemy of enemies) {
+                if (enemy.defeated) continue;
+
+                const distance = Math.sqrt(
+                    (playerX - enemy.x) ** 2 + (playerY - enemy.y) ** 2
+                );
+
+                if (distance < interactionDistance) {
+                    showMessage("Нажмите [E] или [У] для боя!", 0);
+                    currentEnemy = enemy;
+                    foundEnemy = true;
+                    break;
+                }
+            }
+            
+            if (exitElement.style.display !== 'none') {
+                const distance = Math.sqrt(
+                    (playerX - parseFloat(exitElement.style.left)) ** 2 + (playerY - parseFloat(exitElement.style.top)) ** 2
+                );
+                
+                if (distance < interactionDistance) {
+                    exitNear = true;
+                    if (currentLevelIndex === levels.length - 1) {
+                         showMessage("👑 Нажмите [E] или [У] для взятия Кристалла!", 0);
+                    } else {
+                        showMessage("Нажмите [E] или [У] для перехода к следующему Кристаллу!", 0);
+                        return; 
+                    }
+                }
+            }
+
+            if (!foundEnemy && !exitNear && !isFighting && !isTalking) {
+                 messageBox.style.opacity = 0;
+            }
+        }
+        
+        function handleKeyDown(event) {
+            const key = event.key.toLowerCase();
+            let moved = false;
+
+            if (isFighting) {
+                // Управление Сердцем в бою (WASD/ЦФЫВ)
+                if (!attackPhase) {
+                    switch (key) {
+                        case 'w': case 'ц': soulY -= soulSpeed; break;
+                        case 's': case 'ы': soulY += soulSpeed; break;
+                        case 'a': case 'ф': soulX -= soulSpeed; break;
+                        case 'd': case 'в': soulX += soulSpeed; break;
+                    }
+                    updateSoulPosition();
+                }
+                
+                // Атака по Пробелу, если в фазе атаки
+                if (attackPhase && key === ' ') {
+                    handleAttack();
+                }
+
+            } else if (isTalking) {
+                // Взаимодействие с диалогом
+                if (key === 'e' || key === 'у') {
+                    proceedToBattle();
+                }
+
+            } else {
+                // Управление Игроком на карте (WASD/ЦФЫВ)
+                switch (key) {
+                    case 'w': case 'ц': playerY -= speed; moved = true; break;
+                    case 's': case 'ы': playerY += speed; moved = true; break;
+                    case 'a': case 'ф': playerX -= speed; moved = true; break;
+                    case 'd': case 'в': playerX += speed; moved = true; break;
+                    case 'e': case 'у':
+                        if (currentEnemy) {
+                            startDialogue(currentEnemy); // Сначала диалог
+                        } else if (exitElement.style.display !== 'none') {
+                            if (currentLevelIndex === levels.length - 1) {
+                                gameOver("👑 ПОБЕДА! Кристалл Памяти найден!");
+                            } else if (currentLevelIndex < levels.length - 1) {
+                                loadLevel(currentLevelIndex + 1);
+                            }
+                        }
+                        break;
+                }
+                if (moved) updatePlayerPosition();
+            }
+        }
+
+        // === ИНИЦИАЛИЗАЦИЯ ===
+        document.addEventListener('keydown', handleKeyDown);
+        
+        loadLevel(0);
+    </script>
+</body>
+</html>
